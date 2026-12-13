@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Time, Date & Weather</title>
+  <title>Time, Date, Location & Weather</title>
   <style>
     * {
       box-sizing: border-box;
@@ -19,6 +19,7 @@
       justify-content: center;
       align-items: center;
       min-height: 100vh;
+      padding: 1rem;
     }
 
     .card {
@@ -29,11 +30,12 @@
       padding: 2.5rem 3rem;
       text-align: center;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
-      min-width: 320px;
+      width: 100%;
+      max-width: 380px;
     }
 
     .time {
-      font-size: 3.5rem;
+      font-size: 3.2rem;
       font-weight: 700;
       letter-spacing: 1px;
     }
@@ -57,6 +59,13 @@
       margin: 1.2rem 0;
     }
 
+    .location {
+      font-size: 1.1rem;
+      font-weight: 500;
+      margin-bottom: 0.6rem;
+      opacity: 0.95;
+    }
+
     .weather {
       display: flex;
       flex-direction: column;
@@ -65,12 +74,12 @@
     }
 
     .temp {
-      font-size: 2.2rem;
+      font-size: 2.4rem;
       font-weight: 600;
     }
 
     .condition {
-      font-size: 1rem;
+      font-size: 1.05rem;
       opacity: 0.9;
     }
   </style>
@@ -83,6 +92,7 @@
 
     <div class="divider"></div>
 
+    <div class="location" id="location">📍 Locating...</div>
     <div class="weather">
       <div class="temp" id="temp">--°C</div>
       <div class="condition" id="condition">Fetching weather...</div>
@@ -94,83 +104,90 @@
     function updateDateTime() {
       const now = new Date();
 
-      const timeStr = now.toLocaleTimeString([], {
+      document.getElementById("time").textContent = now.toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit"
       });
-      const dayStr = now.toLocaleDateString([], { weekday: "long" });
-      const dateStr = now.toLocaleDateString([], {
+      document.getElementById("day").textContent = now.toLocaleDateString([], {
+        weekday: "long"
+      });
+      document.getElementById("date").textContent = now.toLocaleDateString([], {
         year: "numeric",
         month: "long",
         day: "numeric"
       });
-
-      document.getElementById("time").textContent = timeStr;
-      document.getElementById("day").textContent = dayStr;
-      document.getElementById("date").textContent = dateStr;
     }
 
     updateDateTime();
     setInterval(updateDateTime, 1000);
 
     // 2. Map Open-Meteo WMO weather codes to descriptions
-    function getWeatherDescription(code) {
-      const codes = {
-        0: "☀️ Clear sky",
-        1: "🌤️ Mainly clear",
-        2: "⛅ Partly cloudy",
-        3: "☁️ Overcast",
-        45: "🌫️ Foggy",
-        48: "🌫️ Depositing rime fog",
-        51: "🌦️ Light drizzle",
-        53: "🌦️ Moderate drizzle",
-        55: "🌦️ Dense drizzle",
-        61: "🌧️ Slight rain",
-        63: "🌧️ Moderate rain",
-        65: "🌧️ Heavy rain",
-        71: "🌨️ Slight snow",
-        73: "🌨️ Moderate snow",
-        75: "🌨️ Heavy snow",
-        80: "🌦️ Rain showers",
-        95: "⛈️ Thunderstorm"
-      };
-      return codes[code] || "🌡️ Weather unavailable";
-    }
+    const weatherCodes = {
+      0: "☀️ Clear sky",
+      1: "🌤️ Mainly clear",
+      2: "⛅ Partly cloudy",
+      3: "☁️ Overcast",
+      45: "🌫️ Foggy",
+      48: "🌫️ Depositing rime fog",
+      51: "🌦️ Light drizzle",
+      53: "🌦️ Moderate drizzle",
+      55: "🌦️ Dense drizzle",
+      61: "🌧️ Slight rain",
+      63: "🌧️ Moderate rain",
+      65: "🌧️ Heavy rain",
+      71: "🌨️ Slight snow",
+      73: "🌨️ Moderate snow",
+      75: "🌨️ Heavy snow",
+      80: "🌦️ Rain showers",
+      95: "⛈️ Thunderstorm"
+    };
 
-    // 3. Fetch local weather using Geolocation + Open-Meteo API
-    function fetchWeather() {
+    // 3. Fetch local weather and city/country name
+    function fetchLocationAndWeather() {
+      const locEl = document.getElementById("location");
       const tempEl = document.getElementById("temp");
       const condEl = document.getElementById("condition");
 
       if (!navigator.geolocation) {
+        locEl.textContent = "📍 Location unavailable";
         condEl.textContent = "Geolocation is not supported by your browser.";
         return;
       }
 
       navigator.geolocation.getCurrentPosition(
-        async (position) => {
-          const { latitude, longitude } = position.coords;
-          const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`;
+        async ({ coords }) => {
+          const { latitude, longitude } = coords;
 
           try {
-            const response = await fetch(url);
-            const data = await response.json();
-            const current = data.current_weather;
+            const [weatherRes, geoRes] = await Promise.all([
+              fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`),
+              fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`)
+            ]);
 
+            const weatherData = await weatherRes.json();
+            const geoData = await geoRes.json();
+
+            const city = geoData.city || geoData.locality || geoData.principalSubdivision || "Unknown location";
+            const country = geoData.countryCode || "";
+            locEl.textContent = country ? `📍 ${city}, ${country}` : `📍 ${city}`;
+
+            const current = weatherData.current_weather;
             tempEl.textContent = `${Math.round(current.temperature)}°C`;
-            condEl.textContent = getWeatherDescription(current.weathercode);
+            condEl.textContent = weatherCodes[current.weathercode] || "🌡️ Weather unavailable";
           } catch (error) {
+            locEl.textContent = "📍 Location unavailable";
             condEl.textContent = "Unable to load weather data.";
           }
         },
         () => {
-          condEl.textContent = "Location access denied.";
+          locEl.textContent = "📍 Location blocked";
+          condEl.textContent = "Please allow location access.";
         }
       );
     }
 
-    fetchWeather();
+    fetchLocationAndWeather();
   </script>
 </body>
 </html>
