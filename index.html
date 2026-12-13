@@ -162,6 +162,7 @@
     </div>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/d3-array@3/dist/d3-array.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/d3-geo@3/dist/d3-geo.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
   <script>
@@ -170,7 +171,6 @@
       const resolved = Intl.DateTimeFormat().resolvedOptions();
       const tzName = resolved.timeZone || "Local Time";
 
-      // Extract short GMT/UTC offset (e.g., GMT+5:30 or UTC)
       const parts = new Intl.DateTimeFormat([], {
         timeZone: resolved.timeZone,
         timeZoneName: "shortOffset"
@@ -210,27 +210,33 @@
     const size = canvas.width;
     const radius = size / 2 - 3;
 
-    const projection = d3
-      .geoOrthographic()
-      .scale(radius)
-      .translate([size / 2, size / 2])
-      .clipAngle(90);
-
-    const pathGenerator = d3.geoPath(projection, ctx);
-    const graticule = d3.geoGraticule10();
+    const hasD3Geo = typeof d3 !== "undefined" && typeof d3.geoOrthographic === "function";
+    const projection = hasD3Geo
+      ? d3.geoOrthographic().scale(radius).translate([size / 2, size / 2]).clipAngle(90)
+      : null;
+    const pathGenerator = hasD3Geo ? d3.geoPath(projection, ctx) : null;
+    const graticule = hasD3Geo ? d3.geoGraticule10() : null;
 
     let landGeoJson = null;
     let userCoords = null; // [lon, lat]
-    let rotation = [0, -15]; // default rotation until location loads
+    let rotation = [0, -15];
     let isDragging = false;
     let dragStart = null;
     let startRotation = null;
 
     function drawGlobe() {
       ctx.clearRect(0, 0, size, size);
+
+      if (!hasD3Geo) {
+        ctx.beginPath();
+        ctx.arc(size / 2, size / 2, radius, 0, Math.PI * 2);
+        ctx.fillStyle = "#173b66";
+        ctx.fill();
+        return;
+      }
+
       projection.rotate(rotation);
 
-      // Ocean sphere
       const oceanGrad = ctx.createRadialGradient(
         size * 0.35,
         size * 0.35,
@@ -247,14 +253,12 @@
       ctx.fillStyle = oceanGrad;
       ctx.fill();
 
-      // Latitude/longitude grid lines
       ctx.beginPath();
       pathGenerator(graticule);
       ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
       ctx.lineWidth = 0.6;
       ctx.stroke();
 
-      // Landmasses
       if (landGeoJson) {
         ctx.beginPath();
         pathGenerator(landGeoJson);
@@ -265,14 +269,12 @@
         ctx.stroke();
       }
 
-      // Globe rim
       ctx.beginPath();
       pathGenerator({ type: "Sphere" });
       ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
-      // Plot user location pin if visible on the front hemisphere
       if (userCoords) {
         const [lon, lat] = userCoords;
         const angularDistance = d3.geoDistance([lon, lat], [-rotation[0], -rotation[1]]);
@@ -281,13 +283,11 @@
           if (projected) {
             const [px, py] = projected;
 
-            // Outer glow ring
             ctx.beginPath();
             ctx.arc(px, py, 7, 0, Math.PI * 2);
             ctx.fillStyle = "rgba(255, 71, 87, 0.35)";
             ctx.fill();
 
-            // Pin center dot
             ctx.beginPath();
             ctx.arc(px, py, 3.8, 0, Math.PI * 2);
             ctx.fillStyle = "#ff4757";
@@ -309,7 +309,6 @@
 
     recenterBtn.addEventListener("click", centerOnUser);
 
-    // Drag to rotate the globe
     canvas.addEventListener("pointerdown", (e) => {
       isDragging = true;
       canvas.setPointerCapture(e.pointerId);
@@ -336,16 +335,17 @@
     canvas.addEventListener("pointerup", stopDrag);
     canvas.addEventListener("pointercancel", stopDrag);
 
-    // Load world land boundaries
-    fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/land-110m.json")
-      .then((res) => res.json())
-      .then((topoData) => {
-        landGeoJson = topojson.feature(topoData, topoData.objects.land);
-        drawGlobe();
-      })
-      .catch(() => {
-        drawGlobe();
-      });
+    if (typeof topojson !== "undefined") {
+      fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/land-110m.json")
+        .then((res) => res.json())
+        .then((topoData) => {
+          landGeoJson = topojson.feature(topoData, topoData.objects.land);
+          drawGlobe();
+        })
+        .catch(() => {
+          drawGlobe();
+        });
+    }
 
     drawGlobe();
 
@@ -370,64 +370,104 @@
       95: "⛈️ Thunderstorm"
     };
 
-    // 4. Fetch location, reverse geocode, plot on globe, and fetch weather
-    function fetchLocationAndWeather() {
+    // 4. Fetch location (with timeout + IP fallback), reverse geocode, plot on globe, and fetch weather
+    async function applyCoordinates(latitude, longitude, fallbackCity = "") {
       const locEl = document.getElementById("location");
       const coordsEl = document.getElementById("coords");
       const tempEl = document.getElementById("temp");
       const condEl = document.getElementById("condition");
 
+      userCoords = [longitude, latitude];
+      recenterBtn.disabled = false;
+      centerOnUser();
+
+      const latLabel = `${Math.abs(latitude).toFixed(2)}°${latitude >= 0 ? "N" : "S"}`;
+      const lonLabel = `${Math.abs(longitude).toFixed(2)}°${longitude >= 0 ? "E" : "W"}`;
+      coordsEl.textContent = `${latLabel}, ${lonLabel}`;
+
+      try {
+        const [weatherRes, geoRes] = await Promise.all([
+          fetch(
+            `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`
+          ),
+          fetch(
+            `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`
+          )
+        ]);
+
+        const weatherData = await weatherRes.json();
+        const geoData = await geoRes.json();
+
+        const city =
+          geoData.city ||
+          geoData.locality ||
+          geoData.principalSubdivision ||
+          fallbackCity ||
+          "Unknown location";
+        const country = geoData.countryCode || "";
+        locEl.textContent = country ? `📍 ${city}, ${country}` : `📍 ${city}`;
+
+        const current = weatherData.current_weather;
+        tempEl.textContent = `${Math.round(current.temperature)}°C`;
+        condEl.textContent =
+          weatherCodes[current.weathercode] || "🌡️ Weather unavailable";
+      } catch (error) {
+        locEl.textContent = fallbackCity ? `📍 ${fallbackCity}` : "📍 Location found";
+        condEl.textContent = "Unable to load weather data.";
+      }
+    }
+
+    async function fallbackByIp() {
+      const locEl = document.getElementById("location");
+      const condEl = document.getElementById("condition");
+      try {
+        const res = await fetch("https://ipapi.co/json/");
+        const data = await res.json();
+        if (data && typeof data.latitude === "number" && typeof data.longitude === "number") {
+          const label = [data.city, data.country_code].filter(Boolean).join(", ");
+          await applyCoordinates(data.latitude, data.longitude, label);
+          return;
+        }
+      } catch (_) {
+        // Ignore and show fallback message below
+      }
+      locEl.textContent = "📍 Location unavailable";
+      condEl.textContent = "Enable browser location permission and reload.";
+    }
+
+    function fetchLocationAndWeather() {
+      const locEl = document.getElementById("location");
+      const condEl = document.getElementById("condition");
+
       if (!navigator.geolocation) {
-        locEl.textContent = "📍 Location unavailable";
-        condEl.textContent = "Geolocation is not supported by your browser.";
+        fallbackByIp();
         return;
       }
 
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          locEl.textContent = "📍 Using approximate location...";
+          fallbackByIp();
+        }
+      }, 6000);
+
       navigator.geolocation.getCurrentPosition(
-        async ({ coords }) => {
-          const { latitude, longitude } = coords;
-          userCoords = [longitude, latitude];
-          recenterBtn.disabled = false;
-          centerOnUser();
-
-          const latLabel = `${Math.abs(latitude).toFixed(2)}°${latitude >= 0 ? "N" : "S"}`;
-          const lonLabel = `${Math.abs(longitude).toFixed(2)}°${longitude >= 0 ? "E" : "W"}`;
-          coordsEl.textContent = `${latLabel}, ${lonLabel}`;
-
-          try {
-            const [weatherRes, geoRes] = await Promise.all([
-              fetch(
-                `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`
-              ),
-              fetch(
-                `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`
-              )
-            ]);
-
-            const weatherData = await weatherRes.json();
-            const geoData = await geoRes.json();
-
-            const city =
-              geoData.city ||
-              geoData.locality ||
-              geoData.principalSubdivision ||
-              "Unknown location";
-            const country = geoData.countryCode || "";
-            locEl.textContent = country ? `📍 ${city}, ${country}` : `📍 ${city}`;
-
-            const current = weatherData.current_weather;
-            tempEl.textContent = `${Math.round(current.temperature)}°C`;
-            condEl.textContent =
-              weatherCodes[current.weathercode] || "🌡️ Weather unavailable";
-          } catch (error) {
-            locEl.textContent = "📍 Location found";
-            condEl.textContent = "Unable to load weather data.";
-          }
+        ({ coords }) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          applyCoordinates(coords.latitude, coords.longitude);
         },
         () => {
-          locEl.textContent = "📍 Location blocked";
-          condEl.textContent = "Please allow location access.";
-        }
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          locEl.textContent = "📍 Using approximate location...";
+          fallbackByIp();
+        },
+        { enableHighAccuracy: false, timeout: 5000, maximumAge: 300000 }
       );
     }
 
