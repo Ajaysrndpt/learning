@@ -3,7 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Time, Date, Timezone, Location & Globe</title>
+  <title>Time, Date, Timezone, Road & City Map</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
   <style>
     * {
       box-sizing: border-box;
@@ -27,69 +32,111 @@
       backdrop-filter: blur(12px);
       border: 1px solid rgba(255, 255, 255, 0.2);
       border-radius: 20px;
-      padding: 2rem 2.25rem;
+      padding: 1.8rem 2rem;
       text-align: center;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
       width: 100%;
-      max-width: 390px;
+      max-width: 410px;
     }
 
     .time {
-      font-size: 3.1rem;
+      font-size: 3rem;
       font-weight: 700;
       letter-spacing: 1px;
     }
 
     .day {
-      font-size: 1.3rem;
+      font-size: 1.25rem;
       font-weight: 500;
-      margin-top: 0.35rem;
+      margin-top: 0.3rem;
       opacity: 0.95;
     }
 
     .date {
-      font-size: 1rem;
+      font-size: 0.98rem;
       opacity: 0.85;
       margin-top: 0.15rem;
     }
 
     .timezone {
       display: inline-block;
-      margin-top: 0.65rem;
+      margin-top: 0.6rem;
       padding: 0.25rem 0.7rem;
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.14);
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       opacity: 0.92;
     }
 
     .divider {
       height: 1px;
       background: rgba(255, 255, 255, 0.25);
-      margin: 1.2rem 0;
+      margin: 1.15rem 0;
+    }
+
+    .road {
+      font-size: 1.05rem;
+      font-weight: 600;
+      margin-bottom: 0.15rem;
     }
 
     .location {
-      font-size: 1.05rem;
-      font-weight: 600;
+      font-size: 0.95rem;
+      opacity: 0.92;
       margin-bottom: 0.2rem;
     }
 
     .coords {
-      font-size: 0.82rem;
-      opacity: 0.78;
-      margin-bottom: 0.85rem;
+      font-size: 0.8rem;
+      opacity: 0.75;
+      margin-bottom: 0.8rem;
     }
 
-    .globe-box {
+    .view-toggle {
+      display: inline-flex;
+      background: rgba(0, 0, 0, 0.22);
+      border-radius: 999px;
+      padding: 0.2rem;
+      margin-bottom: 0.65rem;
+      gap: 0.2rem;
+    }
+
+    .view-btn {
+      background: transparent;
+      color: rgba(255, 255, 255, 0.8);
+      border: none;
+      border-radius: 999px;
+      padding: 0.28rem 0.75rem;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+
+    .view-btn.active {
+      background: rgba(255, 255, 255, 0.24);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .map-stage {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 0.45rem;
+      gap: 0.5rem;
       margin-bottom: 0.9rem;
     }
 
+    #street-map {
+      width: 100%;
+      height: 210px;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+      background: #13294b;
+    }
+
     #globe {
+      display: none;
       width: 164px;
       height: 164px;
       border-radius: 50%;
@@ -101,22 +148,29 @@
       cursor: grabbing;
     }
 
-    .recenter-btn {
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.35rem;
+    }
+
+    .ctrl-btn {
       background: rgba(255, 255, 255, 0.16);
       color: #ffffff;
       border: 1px solid rgba(255, 255, 255, 0.25);
       border-radius: 999px;
-      padding: 0.25rem 0.75rem;
-      font-size: 0.78rem;
+      padding: 0.24rem 0.65rem;
+      font-size: 0.76rem;
       cursor: pointer;
       transition: background 0.15s ease;
     }
 
-    .recenter-btn:hover:not(:disabled) {
+    .ctrl-btn:hover:not(:disabled) {
       background: rgba(255, 255, 255, 0.26);
     }
 
-    .recenter-btn:disabled {
+    .ctrl-btn:disabled {
       opacity: 0.45;
       cursor: default;
     }
@@ -129,12 +183,12 @@
     }
 
     .temp {
-      font-size: 2.3rem;
+      font-size: 2.25rem;
       font-weight: 600;
     }
 
     .condition {
-      font-size: 1rem;
+      font-size: 0.98rem;
       opacity: 0.9;
     }
   </style>
@@ -148,12 +202,26 @@
 
     <div class="divider"></div>
 
+    <div class="road" id="road">🛣️ Detecting road...</div>
     <div class="location" id="location">📍 Locating...</div>
     <div class="coords" id="coords"></div>
 
-    <div class="globe-box">
+    <div class="view-toggle" role="tablist" aria-label="Map view">
+      <button type="button" class="view-btn active" id="btn-street">Street & City</button>
+      <button type="button" class="view-btn" id="btn-globe">Globe</button>
+    </div>
+
+    <div class="map-stage">
+      <div id="street-map" aria-label="Zoomed map showing road and city"></div>
       <canvas id="globe" width="164" height="164" aria-label="Small globe showing your location"></canvas>
-      <button type="button" class="recenter-btn" id="recenter" disabled>Re-center pin</button>
+      <div class="controls" id="street-controls">
+        <button type="button" class="ctrl-btn" id="zoom-in" disabled>+ Zoom in</button>
+        <button type="button" class="ctrl-btn" id="zoom-out" disabled>− Zoom out</button>
+        <button type="button" class="ctrl-btn" id="recenter-street" disabled>Re-center road</button>
+      </div>
+      <div class="controls" id="globe-controls" style="display: none;">
+        <button type="button" class="ctrl-btn" id="recenter-globe" disabled>Re-center pin</button>
+      </div>
     </div>
 
     <div class="weather">
@@ -162,36 +230,32 @@
     </div>
   </div>
 
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/d3-array@3/dist/d3-array.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/d3-geo@3/dist/d3-geo.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
   <script>
-    // 1. Update Time, Day, Date, and Timezone every second
+    // 1. Time, Day, Date & Timezone
     function getTimezoneInfo(date) {
       const resolved = Intl.DateTimeFormat().resolvedOptions();
       const tzName = resolved.timeZone || "Local Time";
-
       const parts = new Intl.DateTimeFormat([], {
         timeZone: resolved.timeZone,
         timeZoneName: "shortOffset"
       }).formatToParts(date);
       const offsetPart = parts.find((p) => p.type === "timeZoneName");
       const offset = offsetPart ? offsetPart.value : "";
-
       return offset && !tzName.includes(offset) ? `${tzName} (${offset})` : tzName;
     }
 
     function updateDateTime() {
       const now = new Date();
-
       document.getElementById("time").textContent = now.toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit"
       });
-      document.getElementById("day").textContent = now.toLocaleDateString([], {
-        weekday: "long"
-      });
+      document.getElementById("day").textContent = now.toLocaleDateString([], { weekday: "long" });
       document.getElementById("date").textContent = now.toLocaleDateString([], {
         year: "numeric",
         month: "long",
@@ -203,10 +267,58 @@
     updateDateTime();
     setInterval(updateDateTime, 1000);
 
-    // 2. Small Globe setup using D3 Orthographic Projection + TopoJSON
+    // 2. Street & City Zoom Map (Leaflet + OpenStreetMap)
+    const STREET_ZOOM = 16; // Street/road level zoom
+    const streetMap = L.map("street-map", {
+      center: [20, 0],
+      zoom: 2,
+      zoomControl: false
+    });
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap"
+    }).addTo(streetMap);
+
+    let streetMarker = null;
+    let activeCoords = null; // [lat, lon]
+
+    const zoomInBtn = document.getElementById("zoom-in");
+    const zoomOutBtn = document.getElementById("zoom-out");
+    const recenterStreetBtn = document.getElementById("recenter-street");
+
+    function setStreetLocation(lat, lon, labelText = "Your location") {
+      activeCoords = [lat, lon];
+      streetMap.setView([lat, lon], STREET_ZOOM);
+
+      if (!streetMarker) {
+        streetMarker = L.circleMarker([lat, lon], {
+          radius: 8,
+          color: "#ffffff",
+          weight: 2,
+          fillColor: "#ff4757",
+          fillOpacity: 0.95
+        }).addTo(streetMap);
+      } else {
+        streetMarker.setLatLng([lat, lon]);
+      }
+      streetMarker.bindPopup(labelText);
+
+      zoomInBtn.disabled = false;
+      zoomOutBtn.disabled = false;
+      recenterStreetBtn.disabled = false;
+    }
+
+    zoomInBtn.addEventListener("click", () => streetMap.zoomIn());
+    zoomOutBtn.addEventListener("click", () => streetMap.zoomOut());
+    recenterStreetBtn.addEventListener("click", () => {
+      if (activeCoords) streetMap.setView(activeCoords, STREET_ZOOM);
+    });
+
+    // 3. Small Globe View (D3 Orthographic + TopoJSON)
     const canvas = document.getElementById("globe");
     const ctx = canvas.getContext("2d");
-    const recenterBtn = document.getElementById("recenter");
+    const recenterGlobeBtn = document.getElementById("recenter-globe");
     const size = canvas.width;
     const radius = size / 2 - 3;
 
@@ -226,14 +338,7 @@
 
     function drawGlobe() {
       ctx.clearRect(0, 0, size, size);
-
-      if (!hasD3Geo) {
-        ctx.beginPath();
-        ctx.arc(size / 2, size / 2, radius, 0, Math.PI * 2);
-        ctx.fillStyle = "#173b66";
-        ctx.fill();
-        return;
-      }
+      if (!hasD3Geo) return;
 
       projection.rotate(rotation);
 
@@ -277,12 +382,10 @@
 
       if (userCoords) {
         const [lon, lat] = userCoords;
-        const angularDistance = d3.geoDistance([lon, lat], [-rotation[0], -rotation[1]]);
-        if (angularDistance <= Math.PI / 2) {
+        if (d3.geoDistance([lon, lat], [-rotation[0], -rotation[1]]) <= Math.PI / 2) {
           const projected = projection([lon, lat]);
           if (projected) {
             const [px, py] = projected;
-
             ctx.beginPath();
             ctx.arc(px, py, 7, 0, Math.PI * 2);
             ctx.fillStyle = "rgba(255, 71, 87, 0.35)";
@@ -300,14 +403,14 @@
       }
     }
 
-    function centerOnUser() {
+    function centerGlobeOnUser() {
       if (!userCoords) return;
       const [lon, lat] = userCoords;
       rotation = [-lon, -lat];
       drawGlobe();
     }
 
-    recenterBtn.addEventListener("click", centerOnUser);
+    recenterGlobeBtn.addEventListener("click", centerGlobeOnUser);
 
     canvas.addEventListener("pointerdown", (e) => {
       isDragging = true;
@@ -342,53 +445,70 @@
           landGeoJson = topojson.feature(topoData, topoData.objects.land);
           drawGlobe();
         })
-        .catch(() => {
-          drawGlobe();
-        });
+        .catch(() => drawGlobe());
     }
-
     drawGlobe();
 
-    // 3. Map Open-Meteo WMO weather codes to descriptions
+    // View switcher (Street & City vs Globe)
+    const btnStreet = document.getElementById("btn-street");
+    const btnGlobe = document.getElementById("btn-globe");
+    const streetEl = document.getElementById("street-map");
+    const streetControls = document.getElementById("street-controls");
+    const globeControls = document.getElementById("globe-controls");
+
+    btnStreet.addEventListener("click", () => {
+      btnStreet.classList.add("active");
+      btnGlobe.classList.remove("active");
+      streetEl.style.display = "block";
+      streetControls.style.display = "flex";
+      canvas.style.display = "none";
+      globeControls.style.display = "none";
+      streetMap.invalidateSize();
+      if (activeCoords) streetMap.setView(activeCoords, streetMap.getZoom());
+    });
+
+    btnGlobe.addEventListener("click", () => {
+      btnGlobe.classList.add("active");
+      btnStreet.classList.remove("active");
+      streetEl.style.display = "none";
+      streetControls.style.display = "none";
+      canvas.style.display = "block";
+      globeControls.style.display = "flex";
+      centerGlobeOnUser();
+    });
+
+    // 4. Weather codes & Location/Road lookup
     const weatherCodes = {
-      0: "☀️ Clear sky",
-      1: "🌤️ Mainly clear",
-      2: "⛅ Partly cloudy",
-      3: "☁️ Overcast",
-      45: "🌫️ Foggy",
-      48: "🌫️ Depositing rime fog",
-      51: "🌦️ Light drizzle",
-      53: "🌦️ Moderate drizzle",
-      55: "🌦️ Dense drizzle",
-      61: "🌧️ Slight rain",
-      63: "🌧️ Moderate rain",
-      65: "🌧️ Heavy rain",
-      71: "🌨️ Slight snow",
-      73: "🌨️ Moderate snow",
-      75: "🌨️ Heavy snow",
-      80: "🌦️ Rain showers",
-      95: "⛈️ Thunderstorm"
+      0: "☀️ Clear sky", 1: "🌤️ Mainly clear", 2: "⛅ Partly cloudy", 3: "☁️ Overcast",
+      45: "🌫️ Foggy", 48: "🌫️ Depositing rime fog", 51: "🌦️ Light drizzle", 53: "🌦️ Moderate drizzle",
+      55: "🌦️ Dense drizzle", 61: "🌧️ Slight rain", 63: "🌧️ Moderate rain", 65: "🌧️ Heavy rain",
+      71: "🌨️ Slight snow", 73: "🌨️ Moderate snow", 75: "🌨️ Heavy snow",
+      80: "🌦️ Rain showers", 95: "⛈️ Thunderstorm"
     };
 
-    // 4. Fetch location (with timeout + IP fallback), reverse geocode, plot on globe, and fetch weather
     async function applyCoordinates(latitude, longitude, fallbackCity = "") {
+      const roadEl = document.getElementById("road");
       const locEl = document.getElementById("location");
       const coordsEl = document.getElementById("coords");
       const tempEl = document.getElementById("temp");
       const condEl = document.getElementById("condition");
 
       userCoords = [longitude, latitude];
-      recenterBtn.disabled = false;
-      centerOnUser();
+      recenterGlobeBtn.disabled = false;
+      centerGlobeOnUser();
+      setStreetLocation(latitude, longitude, fallbackCity || "Your location");
 
-      const latLabel = `${Math.abs(latitude).toFixed(2)}°${latitude >= 0 ? "N" : "S"}`;
-      const lonLabel = `${Math.abs(longitude).toFixed(2)}°${longitude >= 0 ? "E" : "W"}`;
+      const latLabel = `${Math.abs(latitude).toFixed(4)}°${latitude >= 0 ? "N" : "S"}`;
+      const lonLabel = `${Math.abs(longitude).toFixed(4)}°${longitude >= 0 ? "E" : "W"}`;
       coordsEl.textContent = `${latLabel}, ${lonLabel}`;
 
       try {
-        const [weatherRes, geoRes] = await Promise.all([
+        const [weatherRes, osmRes, bdcRes] = await Promise.all([
           fetch(
             `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`
+          ),
+          fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`
           ),
           fetch(
             `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`
@@ -396,28 +516,48 @@
         ]);
 
         const weatherData = await weatherRes.json();
-        const geoData = await geoRes.json();
+        const bdcData = await bdcRes.json();
+        let osmAddr = {};
+        if (osmRes.ok) {
+          const osmData = await osmRes.json();
+          osmAddr = osmData.address || {};
+        }
+
+        const road =
+          osmAddr.road ||
+          osmAddr.pedestrian ||
+          osmAddr.footway ||
+          osmAddr.neighbourhood ||
+          osmAddr.suburb ||
+          "";
+        roadEl.textContent = road ? `🛣️ ${road}` : "🛣️ Road info unavailable";
 
         const city =
-          geoData.city ||
-          geoData.locality ||
-          geoData.principalSubdivision ||
+          osmAddr.city ||
+          osmAddr.town ||
+          osmAddr.village ||
+          bdcData.city ||
+          bdcData.locality ||
+          bdcData.principalSubdivision ||
           fallbackCity ||
           "Unknown location";
-        const country = geoData.countryCode || "";
-        locEl.textContent = country ? `📍 ${city}, ${country}` : `📍 ${city}`;
+        const country = (osmAddr.country_code || bdcData.countryCode || "").toUpperCase();
+        const cityLabel = country ? `${city}, ${country}` : city;
+        locEl.textContent = `📍 ${cityLabel}`;
+        if (streetMarker) streetMarker.bindPopup(road ? `${road} — ${cityLabel}` : cityLabel);
 
         const current = weatherData.current_weather;
         tempEl.textContent = `${Math.round(current.temperature)}°C`;
-        condEl.textContent =
-          weatherCodes[current.weathercode] || "🌡️ Weather unavailable";
+        condEl.textContent = weatherCodes[current.weathercode] || "🌡️ Weather unavailable";
       } catch (error) {
+        roadEl.textContent = "🛣️ Road info unavailable";
         locEl.textContent = fallbackCity ? `📍 ${fallbackCity}` : "📍 Location found";
         condEl.textContent = "Unable to load weather data.";
       }
     }
 
     async function fallbackByIp() {
+      const roadEl = document.getElementById("road");
       const locEl = document.getElementById("location");
       const condEl = document.getElementById("condition");
       try {
@@ -429,8 +569,9 @@
           return;
         }
       } catch (_) {
-        // Ignore and show fallback message below
+        // Ignore
       }
+      roadEl.textContent = "🛣️ Road unavailable";
       locEl.textContent = "📍 Location unavailable";
       condEl.textContent = "Enable browser location permission and reload.";
     }
@@ -467,7 +608,7 @@
           locEl.textContent = "📍 Using approximate location...";
           fallbackByIp();
         },
-        { enableHighAccuracy: false, timeout: 5000, maximumAge: 300000 }
+        { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 }
       );
     }
 
