@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Time, Date & Weather</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(135deg, #1e3c72, #2a5298);
+      color: #ffffff;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+    }
+
+    .card {
+      background: rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 20px;
+      padding: 2.5rem 3rem;
+      text-align: center;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+      min-width: 320px;
+    }
+
+    .time {
+      font-size: 3.5rem;
+      font-weight: 700;
+      letter-spacing: 1px;
+    }
+
+    .day {
+      font-size: 1.4rem;
+      font-weight: 500;
+      margin-top: 0.4rem;
+      opacity: 0.95;
+    }
+
+    .date {
+      font-size: 1.05rem;
+      opacity: 0.8;
+      margin-bottom: 1.5rem;
+    }
+
+    .divider {
+      height: 1px;
+      background: rgba(255, 255, 255, 0.25);
+      margin: 1.2rem 0;
+    }
+
+    .weather {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.3rem;
+    }
+
+    .temp {
+      font-size: 2.2rem;
+      font-weight: 600;
+    }
+
+    .condition {
+      font-size: 1rem;
+      opacity: 0.9;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="time" id="time">--:--:--</div>
+    <div class="day" id="day">Loading...</div>
+    <div class="date" id="date"></div>
+
+    <div class="divider"></div>
+
+    <div class="weather">
+      <div class="temp" id="temp">--°C</div>
+      <div class="condition" id="condition">Fetching weather...</div>
+    </div>
+  </div>
+
+  <script>
+    // 1. Update Time, Day, and Date every second
+    function updateDateTime() {
+      const now = new Date();
+
+      const timeStr = now.toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+      });
+      const dayStr = now.toLocaleDateString([], { weekday: "long" });
+      const dateStr = now.toLocaleDateString([], {
+        year: "numeric",
+        month: "long",
+        day: "numeric"
+      });
+
+      document.getElementById("time").textContent = timeStr;
+      document.getElementById("day").textContent = dayStr;
+      document.getElementById("date").textContent = dateStr;
+    }
+
+    updateDateTime();
+    setInterval(updateDateTime, 1000);
+
+    // 2. Map Open-Meteo WMO weather codes to descriptions
+    function getWeatherDescription(code) {
+      const codes = {
+        0: "☀️ Clear sky",
+        1: "🌤️ Mainly clear",
+        2: "⛅ Partly cloudy",
+        3: "☁️ Overcast",
+        45: "🌫️ Foggy",
+        48: "🌫️ Depositing rime fog",
+        51: "🌦️ Light drizzle",
+        53: "🌦️ Moderate drizzle",
+        55: "🌦️ Dense drizzle",
+        61: "🌧️ Slight rain",
+        63: "🌧️ Moderate rain",
+        65: "🌧️ Heavy rain",
+        71: "🌨️ Slight snow",
+        73: "🌨️ Moderate snow",
+        75: "🌨️ Heavy snow",
+        80: "🌦️ Rain showers",
+        95: "⛈️ Thunderstorm"
+      };
+      return codes[code] || "🌡️ Weather unavailable";
+    }
+
+    // 3. Fetch local weather using Geolocation + Open-Meteo API
+    function fetchWeather() {
+      const tempEl = document.getElementById("temp");
+      const condEl = document.getElementById("condition");
+
+      if (!navigator.geolocation) {
+        condEl.textContent = "Geolocation is not supported by your browser.";
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        async (position) => {
+          const { latitude, longitude } = position.coords;
+          const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`;
+
+          try {
+            const response = await fetch(url);
+            const data = await response.json();
+            const current = data.current_weather;
+
+            tempEl.textContent = `${Math.round(current.temperature)}°C`;
+            condEl.textContent = getWeatherDescription(current.weathercode);
+          } catch (error) {
+            condEl.textContent = "Unable to load weather data.";
+          }
+        },
+        () => {
+          condEl.textContent = "Location access denied.";
+        }
+      );
+    }
+
+    fetchWeather();
+  </script>
+</body>
+</html>
